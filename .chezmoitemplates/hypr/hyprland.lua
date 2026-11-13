@@ -51,6 +51,8 @@ hl.env("XMODIFIERS", "@im=fcitx")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
+hl.env("ANDROID_HOME", "/home/user/Android/Sdk")
+hl.env("ANDROID_SDK_ROOT", "/home/user/Android/Sdk")
 
 -----------------------
 ---- LOOK AND FEEL ----
