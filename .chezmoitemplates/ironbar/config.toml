@@ -9,12 +9,12 @@ anchor_to_edges = true
 type = "script"
 name = "custom-updates"
 mode = "poll"
-interval = 600000
+interval = 5000
 cmd = "~/.config/ironbar/scripts/arch-updates.sh"
 show_if = { cmd = "test -f /tmp/arch-updates-has-updates", interval = 2000 }
 tooltip = "{{ "{{" }}5000:~/.config/ironbar/scripts/arch-updates-tooltip.sh{{ "}}" }}"
-on_click_left = "ghostty -e sh -c 'yay && ~/.config/ironbar/scripts/arch-updates.sh'"
-on_click_right = "~/.config/ironbar/scripts/arch-updates.sh"
+on_click_left = "ghostty -e sh -c 'yay && ~/.config/ironbar/scripts/arch-updates.sh --force'"
+on_click_right = "~/.config/ironbar/scripts/arch-updates.sh --force"
 
 [[start]]
 type = "script"
