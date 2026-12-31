@@ -81,7 +81,6 @@ Here is a brief overview of the configuration mapping. The project uses `chezmoi
 │   ├── ai/                 # Shared AI templates
 │   │   ├── agents/         # Agent definitions (General, Explorer, etc.)
 │   │   └── skills/         # Shared logic and specialized skills
-│   ├── sidecar/            # Sidecar configuration templates
 │   ├── gemini/             # Gemini-specific templates (settings, themes)
 │   ├── opencode/           # OpenCode-specific templates (config)
 │   ├── ghostty/            # Ghostty templates
@@ -98,7 +97,6 @@ Here is a brief overview of the configuration mapping. The project uses `chezmoi
 │   ├── hypr/               # Hyprland, Hyprlock, Hypridle
 │   ├── nvim/               # Neovim (LazyVim)
 │   ├── opencode/           # OpenCode settings & agents templates
-│   ├── sidecar/            # Sidecar settings
 │   ├── yazi/               # Yazi theme
 │   ├── zed/                # Zed settings & keymaps
 │   └── ...
