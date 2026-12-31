@@ -1,131 +1,86 @@
 #!/usr/bin/env bash
 
-# 1. 尋找 T3 Code / Antigravity 的 Token 憑證檔
-TOKEN_FILE=""
-for p in "$HOME/.t3/userdata/providers/antigravity"/*/antigravity-acp/acp_token.json; do
-  if [[ -f "$p" ]]; then
-    TOKEN_FILE="$p"
-    break
-  fi
-done
+# 1. 尋找 agy CLI
+AGY_BIN=$(command -v agy 2>/dev/null)
+if [[ -z "$AGY_BIN" && -x "$HOME/.local/bin/agy" ]]; then
+  AGY_BIN="$HOME/.local/bin/agy"
+fi
 
-if [[ -z "$TOKEN_FILE" ]]; then
-  echo '{"text":"--","tooltip":"未找到 T3 Code / Antigravity 憑證檔 (acp_token.json)","class":"idle"}'
+if [[ -z "$AGY_BIN" ]]; then
+  echo '{"text":"--","tooltip":"未找到 agy CLI","class":"error"}'
   exit 0
 fi
 
-# 2. 檢查短時配額回應快取 (25 秒，避免 ironbar 的 bar 與 tooltip 在 30 秒週期內重複發送請求)
+# 2. 檢查短時配額回應快取 (25 秒，搭配 flock 避免 ironbar 的 bar 與 tooltip 同時重複呼叫 agy)
 QUOTA_CACHE="/tmp/gemini_quota_summary_${UID}.json"
+LOCK_FILE="/tmp/gemini_quota_summary_${UID}.lock"
 RESPONSE=""
+ERROR_MSG=""
 
-if [[ -f "$QUOTA_CACHE" ]]; then
-  CACHE_AGE=$(( $(date +%s) - $(date -r "$QUOTA_CACHE" +%s 2>/dev/null || echo 0) ))
-  if (( CACHE_AGE < 25 )); then
-    RESPONSE=$(cat "$QUOTA_CACHE" 2>/dev/null)
-  fi
-fi
+is_valid_response() {
+  local data="$1"
+  [[ -n "$data" ]] && printf '%s\n' "$data" | jq -e '((.command.data.groups // []) | length) > 0' >/dev/null 2>&1
+}
 
-# 3. 若無快取或快取過期，透過 Google OAuth 與 Cloud Code PA 取得最新配額
-if [[ -z "$RESPONSE" || "$RESPONSE" != *"groups"* ]]; then
-  TOKEN_CACHE="/tmp/gemini_quota_token_${UID}.json"
-  ACCESS_TOKEN=""
-  NOW=$(date +%s)
-
-  if [[ -f "$TOKEN_CACHE" ]]; then
-    EXPIRES_AT=$(jq -r '.expires_at // 0' "$TOKEN_CACHE" 2>/dev/null)
-    if (( EXPIRES_AT > NOW + 60 )); then
-      ACCESS_TOKEN=$(jq -r '.access_token // empty' "$TOKEN_CACHE" 2>/dev/null)
+read_fresh_cache() {
+  if [[ -f "$QUOTA_CACHE" ]]; then
+    local cache_age
+    cache_age=$(( $(date +%s) - $(date -r "$QUOTA_CACHE" +%s 2>/dev/null || echo 0) ))
+    if (( cache_age < 25 )); then
+      local cached
+      cached=$(cat "$QUOTA_CACHE" 2>/dev/null)
+      if is_valid_response "$cached"; then
+        RESPONSE="$cached"
+        return 0
+      fi
     fi
   fi
+  return 1
+}
 
-  fetch_access_token() {
-    local cid csec rtok resp
-    cid=$(jq -r '.client_id // empty' "$TOKEN_FILE" 2>/dev/null)
-    csec=$(jq -r '.client_secret // empty' "$TOKEN_FILE" 2>/dev/null)
-    rtok=$(jq -r '.refresh_token // empty' "$TOKEN_FILE" 2>/dev/null)
+if ! read_fresh_cache; then
+  exec 9>"$LOCK_FILE"
+  flock -w 10 9 2>/dev/null || true
 
-    if [[ -z "$rtok" ]]; then
-      return 1
-    fi
+  # 取得鎖後再次確認是否已有另一行程更新快取
+  if ! read_fresh_cache; then
+    ERR_TMP=$(mktemp)
+    RAW_OUT=$(timeout 15 "$AGY_BIN" usage --json 2>"$ERR_TMP")
+    ERR_OUT=$(cat "$ERR_TMP" 2>/dev/null)
+    rm -f "$ERR_TMP"
 
-    resp=$(curl -s -m 5 -X POST "https://oauth2.googleapis.com/token" \
-      -H "Content-Type: application/x-www-form-urlencoded" \
-      --data-urlencode "client_id=${cid}" \
-      --data-urlencode "client_secret=${csec}" \
-      --data-urlencode "refresh_token=${rtok}" \
-      --data-urlencode "grant_type=refresh_token" 2>/dev/null)
-
-    local tok exp
-    tok=$(echo "$resp" | jq -r '.access_token // empty' 2>/dev/null)
-    exp=$(echo "$resp" | jq -r '.expires_in // 3600' 2>/dev/null)
-
-    if [[ -n "$tok" ]]; then
-      ACCESS_TOKEN="$tok"
-      jq -n --arg t "$tok" --argjson e "$(( $(date +%s) + exp ))" \
-        '{access_token: $t, expires_at: $e}' > "$TOKEN_CACHE" 2>/dev/null
-      return 0
-    fi
-    return 1
-  }
-
-  if [[ -z "$ACCESS_TOKEN" ]]; then
-    if ! fetch_access_token; then
-      echo '{"text":"--","tooltip":"無法更新 Google OAuth Access Token","class":"error"}'
-      exit 0
-    fi
-  fi
-
-  PROJECT_ID=$(jq -r '.project_id // empty' "$TOKEN_FILE" 2>/dev/null)
-  BODY="{}"
-  if [[ -n "$PROJECT_ID" && "$PROJECT_ID" != "null" ]]; then
-    BODY=$(jq -nc --arg pid "$PROJECT_ID" '{"project": $pid}')
-  fi
-
-  ENDPOINTS=(
-    "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
-    "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
-  )
-
-  for EP in "${ENDPOINTS[@]}"; do
-    RESP=$(curl -s -m 4 -X POST "$EP" \
-      -H "Authorization: Bearer $ACCESS_TOKEN" \
-      -H "User-Agent: antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x86_64; cl=963137146)" \
-      -H "Content-Type: application/json" \
-      -d "$BODY" 2>/dev/null)
-
-    if [[ "$RESP" == *"groups"* ]]; then
-      RESPONSE="$RESP"
-      break
-    elif [[ "$RESP" == *"UNAUTHENTICATED"* || "$RESP" == *"401"* ]]; then
-      rm -f "$TOKEN_CACHE"
-      if fetch_access_token; then
-        RESP=$(curl -s -m 4 -X POST "$EP" \
-          -H "Authorization: Bearer $ACCESS_TOKEN" \
-          -H "User-Agent: antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x86_64; cl=963137146)" \
-          -H "Content-Type: application/json" \
-          -d "$BODY" 2>/dev/null)
-        if [[ "$RESP" == *"groups"* ]]; then
-          RESPONSE="$RESP"
-          break
+    if is_valid_response "$RAW_OUT"; then
+      RESPONSE="$RAW_OUT"
+      TMP_CACHE="${QUOTA_CACHE}.tmp.$$"
+      if printf '%s\n' "$RESPONSE" > "$TMP_CACHE" 2>/dev/null; then
+        mv -f "$TMP_CACHE" "$QUOTA_CACHE" 2>/dev/null || rm -f "$TMP_CACHE"
+      fi
+    else
+      ERROR_MSG="${ERR_OUT:-$RAW_OUT}"
+      if [[ -f "$QUOTA_CACHE" ]]; then
+        CACHED=$(cat "$QUOTA_CACHE" 2>/dev/null)
+        if is_valid_response "$CACHED"; then
+          RESPONSE="$CACHED"
         fi
       fi
     fi
-  done
-
-  if [[ -n "$RESPONSE" && "$RESPONSE" == *"groups"* ]]; then
-    echo "$RESPONSE" > "$QUOTA_CACHE"
-  elif [[ -f "$QUOTA_CACHE" ]]; then
-    RESPONSE=$(cat "$QUOTA_CACHE" 2>/dev/null)
   fi
+
+  flock -u 9 2>/dev/null || true
+  exec 9>&-
 fi
 
-if [[ -z "$RESPONSE" || "$RESPONSE" != *"groups"* ]]; then
-  echo '{"text":"--","tooltip":"無法連線至 Google 配額服務","class":"error"}'
+if [[ -z "$RESPONSE" ]]; then
+  if [[ "$ERROR_MSG" == *"sign in"* ]]; then
+    echo '{"text":"--","tooltip":"agy 尚未登入，請先執行 agy 登入","class":"idle"}'
+  else
+    echo '{"text":"--","tooltip":"無法透過 agy 取得配額資訊","class":"error"}'
+  fi
   exit 0
 fi
 
-# 4. 格式化為 Ironbar JSON
-echo "$RESPONSE" | jq -c '
+# 3. 格式化為 Ironbar JSON
+printf '%s\n' "$RESPONSE" | jq -c '
   now as $n |
   def parse_countdown(t):
     if t != null and t != "" then
@@ -159,13 +114,15 @@ echo "$RESPONSE" | jq -c '
   def to_pct(f): if f != null then (f * 100 | round) else null end;
   def to_str(v): if v != null then "\(v)%" else "--" end;
 
-  # Gemini Models (用於 Bar 的 5h 百分比與 Wk 顏色判定)
-  ([(.groups // .response.groups // [])[]? | select(.displayName == "Gemini Models").buckets[]?]) as $f_buckets |
-  ([$f_buckets[]? | select(.bucketId == "gemini-5h")][0]) as $f_5h |
-  ([$f_buckets[]? | select(.bucketId == "gemini-weekly")][0]) as $f_wk |
+  (.command.data.groups // []) as $groups |
 
-  to_pct($f_5h.remainingFraction) as $f_5h_val |
-  to_pct($f_wk.remainingFraction) as $f_wk_val |
+  # Gemini Models (用於 Bar 的 5h 百分比與 Wk 顏色判定)
+  ([$groups[]? | select(.name == "Gemini Models").buckets[]?]) as $f_buckets |
+  ([$f_buckets[]? | select(.id == "gemini-5h" or .window == "5h")][0]) as $f_5h |
+  ([$f_buckets[]? | select(.id == "gemini-weekly" or .window == "weekly")][0]) as $f_wk |
+
+  to_pct($f_5h.remaining_fraction) as $f_5h_val |
+  to_pct($f_wk.remaining_fraction) as $f_wk_val |
   to_str($f_5h_val) as $f_5h_str |
 
   # Bar 文字：僅顯示 Gemini 5h 百分比
@@ -175,23 +132,23 @@ echo "$RESPONSE" | jq -c '
   ($f_wk_val // 100) as $wk_val |
   (if $wk_val <= 15 then "critical" elif $wk_val <= 35 then "warning" else "normal" end) as $cls |
 
-  # Tooltip 區塊：依照 API 回傳的 groups 與 buckets 動態產生
+  # Tooltip 區塊：依照 agy usage 回傳的 groups 與 buckets 動態產生
   (
     [
-      (.groups // .response.groups // [])[]? |
+      $groups[]? |
       select(((.buckets // []) | length) > 0) |
       (
         [
           (.buckets // [])[] |
           {
             order: (if .window == "5h" then 0 elif .window == "weekly" then 1 else 2 end),
-            label: (.displayName // .window // .bucketId // "Quota"),
-            pct: to_str(to_pct(.remainingFraction)),
-            reset: (if .resetTime != null and .resetTime != "" then " (\(reset_str(.resetTime)))" else "" end)
+            label: (.name // .window // .id // "Quota"),
+            pct: to_str(to_pct(.remaining_fraction)),
+            reset: (if .reset_time != null and .reset_time != "" then " (\(reset_str(.reset_time)))" else "" end)
           }
         ] | sort_by(.order) | map("• \(.label): \(.pct)\(.reset)") | join("\n")
       ) as $lines |
-      "【\(.displayName // "Unknown")】\n\($lines)"
+      "【\(.name // "Unknown")】\n\($lines)"
     ] | join("\n\n")
   ) as $tt_body |
 
