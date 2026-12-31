@@ -43,3 +43,5 @@
 # resize-overlay-duration = 4s 200ms
 
 theme = catppuccin-mocha.conf
+# Avoid Linux io_uring false iowait/PSI stall reporting (triggers T3 overloaded warning)
+async-backend = epoll
