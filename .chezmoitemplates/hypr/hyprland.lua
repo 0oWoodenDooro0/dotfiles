@@ -4,6 +4,13 @@ local colors = require("themes.mocha")
 ------------------
 hl.monitor({
 	output = "DP-1",
+	mode = "1920x1080@165",
+	position = "auto",
+	scale = "auto",
+})
+
+hl.monitor({
+	output = "",
 	mode = "preferred",
 	position = "auto",
 	scale = "auto",
@@ -24,7 +31,9 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("gnome-keyring-daemon --start --components=pkcs11,secrets,ssh")
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
 
-	hl.exec_cmd("ironbar & swaync & hyprpaper")
+	hl.exec_cmd("ironbar")
+	hl.exec_cmd("swaync")
+	hl.exec_cmd("hyprpaper")
 	hl.exec_cmd("fcitx5 -d -r")
 	hl.exec_cmd("clipse -listen")
 	hl.exec_cmd([[gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"]])
@@ -43,9 +52,12 @@ end)
 hl.env("GBM_BACKEND", "nvidia-drm")
 hl.env("LIBVA_DRIVER_NAME", "nvidia")
 hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
-hl.env("HYPRCURSOR_THEME", "catppuccin-mocha-pink-curosrs")
+hl.env("__GL_SHADER_DISK_CACHE_SIZE", "10737418240")
+hl.env("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1")
+hl.env("HYPRCURSOR_THEME", "catppuccin-mocha-pink-cursors")
 hl.env("HYPRCURSOR_SIZE", "24")
-hl.env("GTK_IM_MODULE", "fcitx")
+hl.env("XCURSOR_THEME", "catppuccin-mocha-pink-cursors")
+hl.env("XCURSOR_SIZE", "24")
 hl.env("QT_IM_MODULE", "fcitx")
 hl.env("XMODIFIERS", "@im=fcitx")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
@@ -64,8 +76,6 @@ hl.config({
 		border_size = 2,
 
 		col = {
-			-- If the $variables from mocha fail to load via legacy source,
-			-- these lua-defined locals will serve as a safe fallback.
 			active_border = colors.pink,
 			inactive_border = colors.surface1,
 		},
@@ -113,6 +123,17 @@ hl.config({
 		force_default_wallpaper = 1,
 		disable_hyprland_logo = true,
 		focus_on_activate = true,
+		render_unfocused_fps = 60,
+		vrr = 2,
+	},
+
+	render = {
+		direct_scanout = 2,
+	},
+
+	layers = {
+		allow_new_top_layers_over_existing_fullscreen = true,
+		layers_hog_keyboard_focus = true,
 	},
 
 	input = {
@@ -124,10 +145,6 @@ hl.config({
 
 		follow_mouse = 1,
 		sensitivity = 0,
-
-		touchpad = {
-			natural_scroll = false,
-		},
 	},
 })
 
@@ -137,11 +154,12 @@ hl.curve("easeInOutCubic", { type = "bezier", points = { { 0.65, 0.05 }, { 0.36,
 hl.curve("linear", { type = "bezier", points = { { 0, 0 }, { 1, 1 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
 hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
+hl.curve("easy", { type = "spring", mass = 1, stiffness = 238.1191, damping = 24.21279333 })
 
 hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
 hl.animation({ leaf = "border", enabled = true, speed = 5.39, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.79, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = "popin 87%" })
+hl.animation({ leaf = "windows", enabled = true, speed = 4.79, spring = "easy" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, spring = "easy", style = "popin 87%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "linear", style = "popin 87%" })
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
@@ -154,14 +172,7 @@ hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.39, bezier = "a
 hl.animation({ leaf = "workspaces", enabled = true, speed = 1.94, bezier = "almostLinear", style = "fade" })
 hl.animation({ leaf = "workspacesIn", enabled = true, speed = 1.21, bezier = "almostLinear", style = "fade" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.94, bezier = "almostLinear", style = "fade" })
-
-----------------
----- DEVICE ----
-----------------
-hl.device({
-	name = "epic-mouse-v1",
-	sensitivity = -0.5,
-})
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "quick" })
 
 ---------------------
 ---- KEYBINDINGS ----
@@ -171,7 +182,7 @@ local mainMod = "ALT"
 hl.bind("SUPER + return", hl.dsp.exec_cmd(terminal))
 hl.bind(mainMod .. " + W", hl.dsp.window.close())
 hl.bind("SUPER + Q", hl.dsp.exit())
-hl.bind("SUPER + E", hl.dsp.exec_cmd(fileManager))
+hl.bind("SUPER + E", hl.dsp.exec_cmd(terminal .. " -e " .. fileManager))
 hl.bind(mainMod .. " + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + SHIFT + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind(mainMod .. " + space", hl.dsp.exec_cmd(menu))
@@ -203,10 +214,10 @@ end
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Laptop multimedia keys
+-- Multimedia keys
 hl.bind(
 	"XF86AudioRaiseVolume",
-	hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+"),
+	hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"),
 	{ locked = true, repeating = true }
 )
 hl.bind(
@@ -224,8 +235,6 @@ hl.bind(
 	hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
 	{ locked = true, repeating = true }
 )
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl s 10%+"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl s 10%-"), { locked = true, repeating = true })
 
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true })
 hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
@@ -237,30 +246,15 @@ hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true 
 ------------------
 hl.bind("SUPER + D", hl.dsp.submap("apps"))
 
-hl.define_submap("apps", function()
+hl.define_submap("apps", "reset", function()
 	hl.bind("B", hl.dsp.exec_cmd(browser))
-	hl.bind("B", hl.dsp.submap("reset"))
-
 	hl.bind("D", hl.dsp.exec_cmd("discord"))
-	hl.bind("D", hl.dsp.submap("reset"))
-
 	hl.bind("T", hl.dsp.exec_cmd(terminal))
-	hl.bind("T", hl.dsp.submap("reset"))
-
 	hl.bind("F", hl.dsp.exec_cmd("firefox-developer-edition"))
-	hl.bind("F", hl.dsp.submap("reset"))
-
 	hl.bind("O", hl.dsp.exec_cmd("obsidian"))
-	hl.bind("O", hl.dsp.submap("reset"))
-
 	hl.bind("P", hl.dsp.exec_cmd("prismlauncher"))
-	hl.bind("P", hl.dsp.submap("reset"))
-
 	hl.bind("H", hl.dsp.exec_cmd(terminal .. " -e htop"))
-	hl.bind("H", hl.dsp.submap("reset"))
-
 	hl.bind("C", hl.dsp.exec_cmd("google-chrome-stable"))
-	hl.bind("C", hl.dsp.submap("reset"))
 
 	hl.bind("escape", hl.dsp.submap("reset"))
 	hl.bind("catchall", hl.dsp.submap("reset"))
@@ -323,4 +317,33 @@ hl.window_rule({
 	match = { title = "^(Picture-in-Picture)$" },
 	float = true,
 	pin = true,
+})
+
+hl.window_rule({
+	name = "keep-xwayland-games-rendering",
+	render_unfocused = true,
+	match = {
+		xwayland = true,
+	},
+})
+
+hl.window_rule({
+	name = "keep-engine-games-rendering",
+	render_unfocused = true,
+	match = {
+		initial_title = "^(Godot|Unity|Unreal.*)$",
+	},
+})
+
+hl.window_rule({
+	name = "echoflow-overlay-pill",
+	float = true,
+	border_size = 0,
+	no_shadow = true,
+	no_blur = true,
+	no_focus = true,
+	pin = true,
+	match = {
+		title = "^(EchoFlow Overlay Pill)$",
+	},
 })
